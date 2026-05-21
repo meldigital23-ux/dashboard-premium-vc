@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
 
-// ─── CONFIGURACIÓN ───────────────────────────────────────────────────────────
 const SHEET_ID = "1ZNnKbzZBRWCjW8koubnxlSww0ff8xd36";
 const META_SHEET = "Meta";
 const GOOGLE_SHEET = "Google";
@@ -17,11 +16,17 @@ function csvToObjects(csv) {
 }
 
 async function fetchSheet(sheetName) {
-  const url = `https://opensheet.elk.sh/${SHEET_ID}/${encodeURIComponent(sheetName)}`;
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error("No se pudo cargar la hoja");
-  const json = await res.json();
-  return json;
+  const text = await res.text();
+  const json = JSON.parse(text.replace(/^.*?\(/, "").replace(/\);?$/, ""));
+  const cols = json.table.cols.map(c => c.label);
+  return json.table.rows.map(row => {
+    const obj = {};
+    cols.forEach((col, i) => { obj[col] = row.c[i]?.v ?? "0"; });
+    return obj;
+  });
 }
 
 function parseNum(v) { return parseFloat(String(v).replace(/[^0-9.-]/g, "")) || 0; }
@@ -90,12 +95,12 @@ export default function Dashboard() {
   const applyQuickRange = (range) => {
     setQuickRange(range);
     const today = new Date();
-    const fmt = d => d.toISOString().slice(0, 10);
+    const fmtD = d => d.toISOString().slice(0, 10);
     if (range === "todo") { setDateFrom(""); setDateTo(""); return; }
-    if (range === "7d") { const d = new Date(today); d.setDate(d.getDate() - 6); setDateFrom(fmt(d)); setDateTo(fmt(today)); return; }
-    if (range === "14d") { const d = new Date(today); d.setDate(d.getDate() - 13); setDateFrom(fmt(d)); setDateTo(fmt(today)); return; }
-    if (range === "30d") { const d = new Date(today); d.setDate(d.getDate() - 29); setDateFrom(fmt(d)); setDateTo(fmt(today)); return; }
-    if (range === "mes") { const d = new Date(today.getFullYear(), today.getMonth(), 1); setDateFrom(fmt(d)); setDateTo(fmt(today)); return; }
+    if (range === "7d") { const d = new Date(today); d.setDate(d.getDate() - 6); setDateFrom(fmtD(d)); setDateTo(fmtD(today)); return; }
+    if (range === "14d") { const d = new Date(today); d.setDate(d.getDate() - 13); setDateFrom(fmtD(d)); setDateTo(fmtD(today)); return; }
+    if (range === "30d") { const d = new Date(today); d.setDate(d.getDate() - 29); setDateFrom(fmtD(d)); setDateTo(fmtD(today)); return; }
+    if (range === "mes") { const d = new Date(today.getFullYear(), today.getMonth(), 1); setDateFrom(fmtD(d)); setDateTo(fmtD(today)); return; }
   };
 
   const filterByDate = (arr) => {
@@ -105,17 +110,16 @@ export default function Dashboard() {
 
   const filteredMeta = filterByDate(metaData);
   const filteredGoogle = filterByDate(googleData);
-
   const sum = (arr, key) => arr.reduce((a, r) => a + parseNum(r[key]), 0);
   const avg = (arr, key) => arr.length ? sum(arr, key) / arr.length : 0;
 
-  const mt = { inversion: sum(filteredMeta, "inversion"), impresiones: sum(filteredMeta, "impresiones"), alcance: sum(filteredMeta, "alcance"), clics: sum(filteredMeta, "clics"), conversiones: sum(filteredMeta, "conversiones"), ctr: sum(filteredMeta, "clics") / (sum(filteredMeta, "impresiones") || 1) * 100, cpm: avg(filteredMeta, "cpm"), cpc: avg(filteredMeta, "cpc"), cpa: avg(filteredMeta, "cpa"), roas: avg(filteredMeta, "roas") };
-  const gt = { inversion: sum(filteredGoogle, "inversion"), impresiones: sum(filteredGoogle, "impresiones"), alcance: sum(filteredGoogle, "alcance"), clics: sum(filteredGoogle, "clics"), conversiones: sum(filteredGoogle, "conversiones"), ctr: sum(filteredGoogle, "clics") / (sum(filteredGoogle, "impresiones") || 1) * 100, cpm: avg(filteredGoogle, "cpm"), cpc: avg(filteredGoogle, "cpc"), cpa: avg(filteredGoogle, "cpa"), roas: avg(filteredGoogle, "roas") };
+  const mt = { inversion: sum(filteredMeta, "inversion"), impresiones: sum(filteredMeta, "impresiones"), clics: sum(filteredMeta, "clics"), conversiones: sum(filteredMeta, "conversiones"), ctr: sum(filteredMeta, "clics") / (sum(filteredMeta, "impresiones") || 1) * 100, cpm: avg(filteredMeta, "cpm"), cpc: avg(filteredMeta, "cpc"), cpa: avg(filteredMeta, "cpa"), roas: avg(filteredMeta, "roas") };
+  const gt = { inversion: sum(filteredGoogle, "inversion"), impresiones: sum(filteredGoogle, "impresiones"), clics: sum(filteredGoogle, "clics"), conversiones: sum(filteredGoogle, "conversiones"), ctr: sum(filteredGoogle, "clics") / (sum(filteredGoogle, "impresiones") || 1) * 100, cpm: avg(filteredGoogle, "cpm"), cpc: avg(filteredGoogle, "cpc"), cpa: avg(filteredGoogle, "cpa"), roas: avg(filteredGoogle, "roas") };
   const total = { inversion: mt.inversion + gt.inversion, impresiones: mt.impresiones + gt.impresiones, clics: mt.clics + gt.clics, conversiones: mt.conversiones + gt.conversiones, roas: (mt.roas + gt.roas) / 2 };
 
   const dates = [...new Set([...filteredMeta.map(r => r.fecha), ...filteredGoogle.map(r => r.fecha)])].sort();
   const trendData = dates.map(fecha => ({
-    fecha: fecha.slice(5),
+    fecha: String(fecha).slice(5),
     Meta: filteredMeta.filter(r => r.fecha === fecha).reduce((a, r) => a + parseNum(r[activeMetric]), 0) || null,
     Google: filteredGoogle.filter(r => r.fecha === fecha).reduce((a, r) => a + parseNum(r[activeMetric]), 0) || null,
   }));
@@ -150,7 +154,6 @@ export default function Dashboard() {
         .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 600; }
         .btn { border: none; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; border-radius: 8px; padding: 7px 16px; transition: all 0.15s; }
         .btn-inactive { background: ${COLORS.surface2}; color: ${COLORS.muted}; border: 1px solid ${COLORS.border}; }
-        .btn-inactive:hover { color: ${COLORS.text}; }
         .btn-active-meta { background: ${COLORS.meta}22; color: ${COLORS.meta}; border: 1px solid ${COLORS.meta}44; }
         .btn-active-google { background: ${COLORS.google}22; color: ${COLORS.google}; border: 1px solid ${COLORS.google}44; }
         .btn-active-both { background: ${COLORS.accent}22; color: ${COLORS.accent}; border: 1px solid ${COLORS.accent}44; }
@@ -169,13 +172,10 @@ export default function Dashboard() {
         .spin { animation: spin 1s linear infinite; display: inline-block; }
       `}</style>
 
-      {/* Header */}
       <div style={{ background: COLORS.surface, borderBottom: `1px solid ${COLORS.border}`, padding: "18px 32px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, position: "sticky", top: 0, zIndex: 100 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <div>
-            <h1 style={{ fontFamily: "'Syne', sans-serif", fontSize: 20, fontWeight: 800, color: COLORS.text }}>Campaña de <span style={{ color: COLORS.accent }}>Suscripción Directa</span></h1>
-            <p style={{ fontSize: 12, color: COLORS.muted, marginTop: 2 }}>Meta Ads + Google Ads · Vista consolidada</p>
-          </div>
+        <div>
+          <h1 style={{ fontFamily: "'Syne', sans-serif", fontSize: 20, fontWeight: 800, color: COLORS.text }}>Campaña de <span style={{ color: COLORS.accent }}>Suscripción Directa</span></h1>
+          <p style={{ fontSize: 12, color: COLORS.muted, marginTop: 2 }}>Meta Ads + Google Ads · Vista consolidada</p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <span style={{ fontSize: 12, color: COLORS.muted }}>{loading ? <span><span className="spin">⟳</span> Actualizando…</span> : `Actualizado ${lastUpdate.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}`}</span>
@@ -184,16 +184,13 @@ export default function Dashboard() {
       </div>
 
       <div style={{ maxWidth: 1280, margin: "0 auto", padding: "28px 32px" }}>
-
         {error && <div style={{ background: "#FF4D4F18", border: "1px solid #FF4D4F44", borderRadius: 10, padding: "12px 16px", marginBottom: 24, color: "#FF4D4F", fontSize: 13 }}>⚠ {error}</div>}
 
-        {/* Platform pills + date filter */}
-        <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap" }}>
           <span className="pill" style={{ background: `${COLORS.meta}18`, color: COLORS.meta, border: `1px solid ${COLORS.meta}33` }}><span style={{ width: 6, height: 6, borderRadius: "50%", background: COLORS.meta, display: "inline-block" }} />Meta Ads</span>
           <span className="pill" style={{ background: `${COLORS.google}18`, color: COLORS.google, border: `1px solid ${COLORS.google}33` }}><span style={{ width: 6, height: 6, borderRadius: "50%", background: COLORS.google, display: "inline-block" }} />Google Ads</span>
         </div>
 
-        {/* Date filter */}
         <div style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderRadius: 14, padding: "14px 20px", marginBottom: 28, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 14 }}>
           <span style={{ fontSize: 11, fontWeight: 600, color: COLORS.muted, textTransform: "uppercase", letterSpacing: "0.06em" }}>Período</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -210,7 +207,6 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* KPI Cards */}
         {loading && metaData.length === 0 ? (
           <div style={{ textAlign: "center", padding: "60px 0", color: COLORS.muted }}>
             <span className="spin" style={{ fontSize: 24 }}>⟳</span>
@@ -234,7 +230,6 @@ export default function Dashboard() {
               ))}
             </div>
 
-            {/* Trend Chart */}
             <div style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderRadius: 16, padding: "24px 28px", marginBottom: 28 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
                 <h2 style={{ fontFamily: "'Syne', sans-serif", fontSize: 16, fontWeight: 700 }}>Tendencia por días</h2>
@@ -257,7 +252,6 @@ export default function Dashboard() {
               </ResponsiveContainer>
             </div>
 
-            {/* Campaigns Table */}
             <div style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderRadius: 16, overflow: "hidden" }}>
               <div style={{ padding: "20px 24px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, borderBottom: `1px solid ${COLORS.border}` }}>
                 <h2 style={{ fontFamily: "'Syne', sans-serif", fontSize: 16, fontWeight: 700 }}>Desglose por campaña</h2>
