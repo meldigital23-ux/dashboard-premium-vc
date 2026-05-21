@@ -16,17 +16,11 @@ function csvToObjects(csv) {
 }
 
 async function fetchSheet(sheetName) {
-  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`;
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/pub?output=csv&sheet=${encodeURIComponent(sheetName)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error("No se pudo cargar la hoja");
   const text = await res.text();
-  const json = JSON.parse(text.replace(/^.*?\(/, "").replace(/\);?$/, ""));
-  const cols = json.table.cols.map(c => c.label);
-  return json.table.rows.map(row => {
-    const obj = {};
-    cols.forEach((col, i) => { obj[col] = row.c[i]?.v ?? "0"; });
-    return obj;
-  });
+  return csvToObjects(text);
 }
 
 function parseNum(v) { return parseFloat(String(v).replace(/[^0-9.-]/g, "")) || 0; }
